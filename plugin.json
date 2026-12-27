@@ -1,0 +1,16 @@
+{
+  "name": "decky-speeddial",
+  "author": "binarygeek119",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "browser",
+      "web",
+      "speeddial",
+      "favorites"
+    ],
+    "description": "A speed dial / favorites new-tab page for Decky browser users on Steam Deck.",
+    "image": "https://opengraph.githubassets.com/1/binarygeek119/decky-speeddial"
+  }
+}
