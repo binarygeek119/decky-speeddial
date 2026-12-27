@@ -19,9 +19,11 @@ type Status = {
 const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
 
   const refresh = async () => {
     setBusy(true);
+    setMsg("");
     try {
       const res = await serverAPI.callPluginMethod<{}, Status>("get_status", {});
       const r: any = (res as any)?.result ?? res;
@@ -33,18 +35,32 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     }
   };
 
+  const sync = async () => {
+    setBusy(true);
+    setMsg("Syncing...");
+    try {
+      const res = await serverAPI.callPluginMethod<{}, any>("sync_site", {});
+      const r: any = (res as any)?.result ?? res;
+      setMsg(r?.success ? "Synced to web server." : (r?.error || "Sync failed"));
+    } catch (e: any) {
+      setMsg(e?.message || "Sync failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     refresh();
   }, []);
 
-  const url = status?.url || "http://localhost/speeddial.html";
+  const url = status?.url || "http://localhost:8888/speeddial/";
 
   return (
     <PanelSection title="Speed Dial">
       <PanelSectionRow>
         <Field
-          label="Service"
-          description={status ? (status.active ? "Running" : "Not running") : "Checking..."}
+          label="Web server"
+          description={status ? (status.active ? "decky-web-server is running" : "decky-web-server not detected") : "Checking..."}
         />
       </PanelSectionRow>
       <PanelSectionRow>
@@ -52,13 +68,23 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       </PanelSectionRow>
       <PanelSectionRow>
         <ButtonItem layout="below" disabled={busy} onClick={refresh}>
-          {busy ? "Refreshing..." : "Refresh status"}
+          {busy ? "Working..." : "Refresh status"}
         </ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
+        <ButtonItem layout="below" disabled={busy} onClick={sync}>
+          {busy ? "Working..." : "Sync to web server"}
+        </ButtonItem>
+      </PanelSectionRow>
+      {msg ? (
+        <PanelSectionRow>
+          <Field label="Status" description={msg} />
+        </PanelSectionRow>
+      ) : null}
+      <PanelSectionRow>
         <Field
           label="How to use"
-          description="Open the URL above in the Decky browser. It shows favorites from your browser settings."
+          description="Requires the decky-web-server plugin. This plugin syncs the Speed Dial site into it and serves it at the URL above."
         />
       </PanelSectionRow>
     </PanelSection>

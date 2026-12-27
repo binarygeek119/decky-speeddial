@@ -10,7 +10,7 @@
       "speeddial",
       "favorites"
     ],
-    "description": "A speed dial / favorites new-tab page for Decky browser users on Steam Deck.",
+    "description": "A speed dial / favorites new-tab page for Steam Deck, served via the decky-web-server plugin.",
     "image": "https://opengraph.githubassets.com/1/binarygeek119/decky-speeddial"
   }
 }

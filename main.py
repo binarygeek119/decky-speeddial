@@ -1,8 +1,8 @@
 import asyncio
+import base64
 import json
 import os
-import subprocess
-import sys
+import urllib.request
 
 import decky_plugin
 try:
@@ -17,8 +17,9 @@ settingManagers = {
     "favorites": SettingsManager(name="favorites", settings_directory=settingsDir),
 }
 
-SERVICE_NAME = "decky-speeddial.service"
-SERVICE_PATH = f"/etc/systemd/system/{SERVICE_NAME}"
+SITE_NAME = "speeddial"
+DWS_API = "http://127.0.0.1:8888/__decky_web_server__/api"
+DWS_BASE_URL = "http://localhost:8888"
 
 
 class Plugin:
@@ -30,12 +31,15 @@ class Plugin:
     def _speed_dial_file(self):
         return os.path.join(self._config_dir(), "speeddial.json")
 
-    def _speed_dial_html_path(self):
-        return os.path.join(self._config_dir(), "speeddial.html")
-
     def _thumb_dir(self):
         d = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial", "thumbs")
         os.makedirs(d, exist_ok=True)
+        return d
+
+    def _site_dir(self):
+        # Best-effort guess only; actual serving is handled by decky-web-server.
+        # (decky-web-server stores sites under its own settings dir.)
+        d = os.path.join(settingsDir, "sites", SITE_NAME)
         return d
 
     def _thumb_name_for_url(self, url):
@@ -93,149 +97,130 @@ class Plugin:
         with open(p, "w", encoding="utf-8") as f:
             json.dump(items, f, indent=2)
 
-    def _write_speed_dial_html(self):
+    def _dws(self, action, **payload):
+        body = json.dumps({"action": action, **payload}).encode("utf-8")
+        req = urllib.request.Request(
+            DWS_API,
+            data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _dws_available(self):
+        try:
+            req = urllib.request.Request(DWS_BASE_URL + "/__decky_web_server__/health")
+            with urllib.request.urlopen(req, timeout=2) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
+
+    def _build_favorites_payload(self):
         items = self._load_speed_dial()
-        import html as _html
-        from urllib.parse import urlparse
-        cards = []
+        out = []
         for item in items:
             if not isinstance(item, dict):
                 continue
-            url = str(item.get("url", "")).strip()
+            url = (item.get("url") or "").strip()
             if not url:
                 continue
-            title = str(item.get("title") or url)
-            try:
-                host = urlparse(url).hostname or url
-            except Exception:
-                host = url
-            favicon = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
-            cards.append(f"""
-            <a class=\"card\" href=\"{_html.escape(url)}\">
-              <img class=\"icon\" src=\"{_html.escape(favicon)}\" alt=\"\">
-              <div class=\"title\">{_html.escape(title)}</div>
-              <div class=\"url\">{_html.escape(url)}</div>
-            </a>""")
-        cards_html = "\n".join(cards) if cards else '<div class="empty">No saved pages yet.</div>'
-        doc = f"""<!doctype html>
-<html>
-<head>
-<meta charset=\"utf-8\" />
-<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
-<title>Speed Dial</title>
-<style>
-  body {{ margin:0; font-family:Arial, sans-serif; background: radial-gradient(ellipse at top, #2a475e 0%, #1b2838 45%, #141b24 100%); color:#c7d5e0; }}
-  .header {{ padding:20px 28px; border-bottom:1px solid #000; position:sticky; top:0; background: linear-gradient(90deg,#171a21 0%, #1b2838 100%); z-index:2; }}
-  .header h1 {{ margin:0; font-size:32px; color:#fff; font-weight:300; letter-spacing:.5px; }}
-  .header .sub {{ color:#66c0f4; font-size:13px; margin-top:6px; text-transform:uppercase; letter-spacing:1px; }}
-  .wrap {{ padding:24px; padding-bottom:70px; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:16px; }}
-  .card {{ display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px; background:linear-gradient(180deg, rgba(42,71,94,.9) 0%, rgba(22,32,45,.95) 100%); border:1px solid rgba(0,0,0,.35); box-shadow:0 0 8px rgba(0,0,0,.35); text-decoration:none; color:#fff; min-height:150px; }}
-  .card:hover, .card:focus {{ outline:1px solid #66c0f4; filter:brightness(1.08); transform:translateY(-2px); }}
-  .icon {{ width:64px; height:64px; border-radius:8px; background:#111; object-fit:contain; }}
-  .title {{ font-size:14px; text-align:center; word-break:break-word; }}
-  .url {{ font-size:11px; opacity:.6; text-align:center; word-break:break-word; }}
-  .empty {{ opacity:.7; font-size:16px; padding:24px; }}
-  .footer {{ position:fixed; left:0; right:0; bottom:0; padding:10px 28px; border-top:1px solid #000; background:rgba(23,26,33,.96); font-size:12px; color:#8f98a0; display:flex; justify-content:space-between; }}
-</style>
-</head>
-<body>
-  <div class=\"header\">
-    <h1>Speed Dial</h1>
-    <div class=\"sub\">Favorites</div>
-  </div>
-  <div class=\"wrap\">
-    <div class=\"grid\">
-      {cards_html}
-    </div>
-  </div>
-  <div class=\"footer\">
-    <div>L1 / R1: Scroll up/down</div>
-    <div>{len(items)} saved</div>
-  </div>
-  <script>
-    let raf=0;
-    function poll(){{
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (const gp of pads) {{
-        if(!gp) continue;
-        if (gp.buttons?.[4]?.pressed) window.scrollBy({{top:-20, behavior:'auto'}});
-        if (gp.buttons?.[5]?.pressed) window.scrollBy({{top:20, behavior:'auto'}});
-      }}
-      raf = requestAnimationFrame(poll);
-    }}
-    raf = requestAnimationFrame(poll);
-    window.addEventListener('keydown', (e) => {{
-      if (e.key === 'PageUp') {{ e.preventDefault(); window.scrollBy({{top:-300, behavior:'smooth'}}); }}
-      if (e.key === 'PageDown') {{ e.preventDefault(); window.scrollBy({{top:300, behavior:'smooth'}}); }}
-    }});
-  </script>
-</body>
-</html>"""
-        path = self._speed_dial_html_path()
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        return path
+            title = (item.get("title") or url).strip()
+            thumb_name = self._thumb_name_for_url(url)
+            # prefer thumb in plugin thumbs dir; also check site thumbs dir
+            plugin_thumb = os.path.join(self._thumb_dir(), thumb_name)
+            site_thumb = os.path.join(self._site_dir(), "thumbs", thumb_name)
+            has_thumb = os.path.exists(plugin_thumb) or os.path.exists(site_thumb)
+            out.append({
+                "title": title,
+                "url": url,
+                "thumb": f"./thumbs/{thumb_name}" if has_thumb else "",
+            })
+        # Include default Google with bundled asset if not already present
+        seen = { (it.get("url") or "").rstrip("/") for it in out }
+        if "https://www.google.com" not in seen:
+            out.insert(0, {
+                "title": "Google",
+                "url": "https://www.google.com",
+                "thumb": "./assets/site/google.jpg",
+            })
+        return {"items": out}
 
-    def _ensure_speeddial_service(self):
-        server_py = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial", "server.py")
-        service = f'''[Unit]
-Description=Decky Speed Dial web server
-After=network.target
+    def _sync_site(self):
+        """Install/update the static speed dial site into decky-web-server."""
+        if not self._dws_available():
+            decky_plugin.logger.warning("Decky Web Server not available; skipping speed dial sync")
+            return {"success": False, "error": "decky-web-server not available"}
 
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 {server_py}
-WorkingDirectory={os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial")}
-Restart=on-failure
-RestartSec=2
-User=root
-Environment=DECKY_PLUGIN_SETTINGS_DIR={settingsDir}
+        plugin_dir = decky_plugin.DECKY_PLUGIN_DIR
+        speeddial_dir = os.path.join(plugin_dir, "speeddial")
+        assets_dir = os.path.join(plugin_dir, "assets")
 
-[Install]
-WantedBy=multi-user.target
-'''
         try:
-            if not os.path.exists(server_py):
-                decky_plugin.logger.error(f"SpeedDial server missing: {server_py}")
-                return
-            needs_reload = False
-            if not os.path.exists(SERVICE_PATH):
-                with open(SERVICE_PATH, "w", encoding="utf-8") as f:
-                    f.write(service)
-                needs_reload = True
-                decky_plugin.logger.info(f"Installed {SERVICE_NAME}")
-            else:
-                try:
-                    existing = open(SERVICE_PATH, "r", encoding="utf-8").read()
-                except Exception:
-                    existing = ""
-                if existing != service:
-                    with open(SERVICE_PATH, "w", encoding="utf-8") as f:
-                        f.write(service)
-                    needs_reload = True
-                    decky_plugin.logger.info(f"Updated {SERVICE_NAME}")
-            if needs_reload:
-                subprocess.run(["systemctl", "daemon-reload"], check=False)
-                subprocess.run(["systemctl", "enable", SERVICE_NAME], check=False)
-            r = subprocess.run(["systemctl", "is-active", SERVICE_NAME], capture_output=True, text=True)
-            if (r.stdout or "").strip() != "active":
-                subprocess.run(["systemctl", "start", SERVICE_NAME], check=False)
-                decky_plugin.logger.info(f"Started {SERVICE_NAME}")
+            self._dws("create_site", site=SITE_NAME)
         except Exception as e:
-            decky_plugin.logger.error(f"Failed to ensure SpeedDial service: {e}")
+            decky_plugin.logger.error(f"Failed to create site: {e}")
+            return {"success": False, "error": str(e)}
+
+        files = []
+        # Static site files
+        for name in ("speeddial.html", "speeddial.css", "speeddial.js"):
+            path = os.path.join(speeddial_dir, name)
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    content = f.read()
+                # serve as index.html too
+                files.append({"path": name, "content": content})
+                if name == "speeddial.html":
+                    files.append({"path": "index.html", "content": content})
+
+        # Favorites data
+        fav_payload = self._build_favorites_payload()
+        files.append({"path": "favorites.json", "content": json.dumps(fav_payload, indent=2)})
+
+        # Default asset(s)
+        google_jpg = os.path.join(assets_dir, "site", "google.jpg")
+        if os.path.exists(google_jpg):
+            with open(google_jpg, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("ascii")
+            files.append({"path": "assets/site/google.jpg", "content": b64, "base64": True})
+
+        # Thumbnails (from plugin thumb dir)
+        thumb_dir = self._thumb_dir()
+        if os.path.isdir(thumb_dir):
+            for fn in sorted(os.listdir(thumb_dir)):
+                full = os.path.join(thumb_dir, fn)
+                if not os.path.isfile(full):
+                    continue
+                with open(full, "rb") as f:
+                    b64 = base64.b64encode(f.read()).decode("ascii")
+                files.append({"path": f"thumbs/{fn}", "content": b64, "base64": True})
+
+        try:
+            # Don't clean the whole site (would drop thumbs saved by the page via web-server API).
+            # Instead write/update our managed files.
+            result = self._dws("install_files", site=SITE_NAME, clean=False, files=files)
+            decky_plugin.logger.info(f"Speed dial site synced to decky-web-server: {result.get('count', 0)} files")
+            return {"success": True, "url": f"{DWS_BASE_URL}/{SITE_NAME}/", "result": result}
+        except Exception as e:
+            decky_plugin.logger.error(f"Failed to sync speed dial site: {e}")
+            return {"success": False, "error": str(e)}
 
     async def _main(self):
-        decky_plugin.logger.info("Starting Decky Speed Dial")
+        decky_plugin.logger.info("Starting Decky Speed Dial (using decky-web-server)")
         try:
             for name, manager in settingManagers.items():
                 manager.read()
         except Exception as e:
             decky_plugin.logger.error(f"Failed to load settings: {e}")
-        try:
-            self._ensure_speeddial_service()
-        except Exception as e:
-            decky_plugin.logger.error(f"SpeedDial service setup failed: {e}")
+        # Sync site (retry a bit in case web-server is still starting)
+        for attempt in range(5):
+            try:
+                res = await asyncio.to_thread(self._sync_site)
+                if res.get("success"):
+                    break
+            except Exception as e:
+                decky_plugin.logger.error(f"Speed dial sync attempt failed: {e}")
+            await asyncio.sleep(2)
 
     async def _unload(self):
         decky_plugin.logger.info("Unloading Decky Speed Dial")
@@ -252,7 +237,10 @@ WantedBy=multi-user.target
         if not any(isinstance(i, dict) and i.get("url") == url for i in items):
             items.append({"url": url, "title": (title or url).strip()})
             self._save_speed_dial(items)
-        self._write_speed_dial_html()
+        try:
+            await asyncio.to_thread(self._sync_site)
+        except Exception:
+            pass
         return {"success": True, "items": items}
 
     async def remove_speed_dial(self, url=""):
@@ -260,54 +248,68 @@ WantedBy=multi-user.target
         items = self._load_speed_dial()
         items = [i for i in items if not (isinstance(i, dict) and i.get("url") == url)]
         self._save_speed_dial(items)
-        self._write_speed_dial_html()
+        try:
+            await asyncio.to_thread(self._sync_site)
+        except Exception:
+            pass
         return {"success": True, "items": items}
 
     async def get_speed_dial_url(self):
-        self._write_speed_dial_html()
-        return {"success": True, "url": "http://localhost/speeddial.html"}
+        try:
+            await asyncio.to_thread(self._sync_site)
+        except Exception:
+            pass
+        return {"success": True, "url": f"{DWS_BASE_URL}/{SITE_NAME}/"}
+
+    async def sync_site(self):
+        return await asyncio.to_thread(self._sync_site)
 
     async def save_favorite_thumbnail(self, url="", name=""):
         try:
             if not url:
                 return {"success": False, "error": "missing url"}
-            import urllib.request, ssl
+            import urllib.request as _ur, ssl
             thumb_name = self._thumb_name_for_url(url)
             thumb_path = os.path.join(self._thumb_dir(), thumb_name)
             shot_url = "https://image.thum.io/get/width/640/crop/360/noanimate/" + url
-            req = urllib.request.Request(shot_url, headers={"User-Agent": "decky-speeddial"})
+            req = _ur.Request(shot_url, headers={"User-Agent": "decky-speeddial"})
 
             def _dl():
                 try:
-                    with urllib.request.urlopen(req, timeout=30) as resp:
+                    with _ur.urlopen(req, timeout=30) as resp:
                         data = resp.read()
                 except Exception:
                     ctx = ssl.create_default_context()
                     ctx.check_hostname = False
                     ctx.verify_mode = ssl.CERT_NONE
-                    with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+                    with _ur.urlopen(req, timeout=30, context=ctx) as resp:
                         data = resp.read()
                 if not data:
                     raise Exception("empty response")
                 with open(thumb_path, "wb") as f:
                     f.write(data)
-                return len(data)
+                return data
 
-            size = await asyncio.to_thread(_dl)
-            return {"success": True, "path": thumb_path, "name": thumb_name, "url": f"/thumbs/{thumb_name}", "size": size}
+            data = await asyncio.to_thread(_dl)
+            # also push to web-server site
+            try:
+                b64 = base64.b64encode(data).decode("ascii")
+                await asyncio.to_thread(self._dws, "write_file", site=SITE_NAME, path=f"thumbs/{thumb_name}", content=b64, base64=True)
+                # refresh favorites.json to include thumb
+                fav_payload = self._build_favorites_payload()
+                await asyncio.to_thread(self._dws, "write_file", site=SITE_NAME, path="favorites.json", content=json.dumps(fav_payload, indent=2))
+            except Exception as e:
+                decky_plugin.logger.error(f"Failed to push thumbnail to web server: {e}")
+            return {"success": True, "path": thumb_path, "name": thumb_name, "url": f"./thumbs/{thumb_name}", "size": len(data)}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     async def get_status(self):
-        active = False
-        try:
-            r = subprocess.run(["systemctl", "is-active", SERVICE_NAME], capture_output=True, text=True)
-            active = (r.stdout or "").strip() == "active"
-        except Exception:
-            pass
+        available = await asyncio.to_thread(self._dws_available)
         return {
             "success": True,
-            "service": SERVICE_NAME,
-            "active": active,
-            "url": "http://localhost/speeddial.html",
+            "active": available,
+            "url": f"{DWS_BASE_URL}/{SITE_NAME}/",
+            "web_server": DWS_BASE_URL,
+            "site": SITE_NAME,
         }
