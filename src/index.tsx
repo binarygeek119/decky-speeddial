@@ -18,12 +18,28 @@ type Status = {
   active?: boolean;
   url?: string;
   service?: string;
+  version?: string;
+  error?: string;
+};
+
+type UpdateInfo = {
+  success?: boolean;
+  current?: string;
+  latest?: string;
+  update_available?: boolean;
+  asset_url?: string;
+  error?: string;
+  message?: string;
+  updated?: boolean;
 };
 
 const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   const refresh = async () => {
     setBusy(true);
@@ -50,6 +66,39 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       setMsg(e?.message || "Sync failed");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const checkUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await serverAPI.callPluginMethod<{}, UpdateInfo>("check_update", {});
+      const r: any = (res as any)?.result ?? res;
+      setUpdateInfo(r || { success: false, error: "No response" });
+    } catch (e: any) {
+      setUpdateInfo({ success: false, error: e?.message || "Update check failed" });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const doUpdate = async () => {
+    setUpdating(true);
+    try {
+      const res = await serverAPI.callPluginMethod<{}, UpdateInfo>("do_update", {});
+      const r: any = (res as any)?.result ?? res;
+      setUpdateInfo(r || { success: false, error: "No response" });
+      if (r?.updated) {
+        setMsg(r?.restarted ? "Updated. Restarting plugin loader..." : "Updated. Restart plugin loader to apply.");
+      } else if (r?.message) {
+        setMsg(r.message);
+      } else if (r?.error) {
+        setMsg(r.error);
+      }
+    } catch (e: any) {
+      setMsg(e?.message || "Update failed");
+    } finally {
+      setUpdating(false);
     }
   };
 
@@ -102,6 +151,34 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       {msg ? (
         <PanelSectionRow>
           <Field label="Status" description={msg} />
+        </PanelSectionRow>
+      ) : null}
+      <PanelSectionRow>
+        <Field label="Version" description={status?.version || "Unknown"} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={checkingUpdate || updating} onClick={checkUpdate}>
+          {checkingUpdate ? "Checking..." : "Check for update"}
+        </ButtonItem>
+      </PanelSectionRow>
+      {updateInfo?.latest ? (
+        <PanelSectionRow>
+          <Field
+            label="Latest"
+            description={`${updateInfo.latest}${updateInfo.update_available ? " (update available)" : " (up to date)"}`}
+          />
+        </PanelSectionRow>
+      ) : null}
+      {updateInfo?.error && !updateInfo?.latest ? (
+        <PanelSectionRow>
+          <Field label="Update" description={updateInfo.error} />
+        </PanelSectionRow>
+      ) : null}
+      {updateInfo?.update_available ? (
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={updating} onClick={doUpdate}>
+            {updating ? "Updating..." : `Install update ${updateInfo.latest}`}
+          </ButtonItem>
         </PanelSectionRow>
       ) : null}
       <PanelSectionRow>
