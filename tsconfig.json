@@ -20,6 +20,6 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "unused/BrowserContexts.tsx"],
+  "include": ["src"],
   "exclude": ["node_modules"]
 }
