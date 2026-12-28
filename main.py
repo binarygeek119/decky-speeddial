@@ -19,7 +19,7 @@ settingManagers = {
 
 SITE_NAME = "speeddial"
 DWS_API = "http://127.0.0.1:8888/__decky_web_server__/api"
-DWS_BASE_URL = "http://localhost:8888"
+DWS_BASE_URL = "http://127.0.0.1:8888"
 DWS_HEALTH_URL = "http://127.0.0.1:8888/__decky_web_server__/health"
 
 

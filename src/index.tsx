@@ -9,7 +9,7 @@ import {
 } from "decky-frontend-lib";
 import { VFC, useEffect, useState } from "react";
 
-const SPEEDDIAL_URL = "http://localhost:8888/speeddial/";
+const SPEEDDIAL_URL = "http://127.0.0.1:8888/speeddial/";
 const CHROMIUM_TAB = { id: "speeddial", title: "SpeedDial", url: SPEEDDIAL_URL };
 
 
@@ -126,7 +126,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
     return () => { try { unregister?.(); } catch {} };
   }, []);
 
-  const url = status?.url || "http://localhost:8888/speeddial/";
+  const url = status?.url || "http://127.0.0.1:8888/speeddial/";
 
   return (
     <PanelSection title="Speed Dial">
