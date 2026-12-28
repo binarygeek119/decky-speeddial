@@ -20,6 +20,7 @@ settingManagers = {
 SITE_NAME = "speeddial"
 DWS_API = "http://127.0.0.1:8888/__decky_web_server__/api"
 DWS_BASE_URL = "http://localhost:8888"
+DWS_HEALTH_URL = "http://127.0.0.1:8888/__decky_web_server__/health"
 
 
 class Plugin:
@@ -109,10 +110,11 @@ class Plugin:
 
     def _dws_available(self):
         try:
-            req = urllib.request.Request(DWS_BASE_URL + "/__decky_web_server__/health")
+            req = urllib.request.Request(DWS_HEALTH_URL)
             with urllib.request.urlopen(req, timeout=2) as resp:
                 return resp.status == 200
-        except Exception:
+        except Exception as e:
+            decky_plugin.logger.error(f"DWS health check failed: {e}")
             return False
 
     def _build_favorites_payload(self):
