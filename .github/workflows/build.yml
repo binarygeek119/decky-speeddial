@@ -1,4 +1,4 @@
-name: Build Decky Chrome Plugin
+name: Build Decky Speed Dial Plugin
 
 on:
   push:
@@ -15,10 +15,38 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      should_release: ${{ steps.meta.outputs.should_release }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version / release
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          SHOULD_RELEASE=false
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            SHOULD_RELEASE=true
+          elif [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            if git rev-parse "$TAG" >/dev/null 2>&1; then
+              echo "Tag $TAG already exists; skipping release."
+            else
+              echo "Version bump detected ($TAG missing); will create release."
+              SHOULD_RELEASE=true
+            fi
+          fi
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -50,25 +78,23 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: decky-chromium
+          name: decky-speeddial
           path: |
             dist/
-            browser/
             package.json
             plugin.json
             main.py
             settings.py
-            client.js
+            decky_plugin.pyi
+            decky.pyi
             README.md
             LICENSE
-            py_modules/
-            tab_utils/
             speeddial/
             assets/
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.should_release == 'true'
     needs: build
     runs-on: ubuntu-latest
 
@@ -81,60 +107,27 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          name: decky-chromium
-          path: decky-chromium
+          name: decky-speeddial
+          path: decky-speeddial
 
       - name: Create distribution zip
         run: |
-          mkdir -p package/decky-chromium
-          cp -r decky-chromium/* package/decky-chromium/
+          mkdir -p package/decky-speeddial
+          cp -r decky-speeddial/* package/decky-speeddial/
           cd package
-          zip -r "../decky-chromium-${{ github.ref_name }}.zip" decky-chromium
-
-      - name: Build release notes
-        id: notes
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          PREV=$(git tag --sort=-v:refname | grep -E '^v' | grep -v "^${TAG}$" | head -n 1 || true)
-          echo "prev=${PREV}" >> $GITHUB_OUTPUT
-          {
-            echo "## Decky Chromium ${TAG}"
-            echo ""
-            echo "Fullscreen Chromium browser plugin for Steam Deck (QtWebEngine) with Decky Loader."
-            echo ""
-            echo "### Install (Decky: Install from ZIP)"
-            printf '1. Download `%s` from the Assets below.\n' "decky-chromium-${TAG}.zip"
-            echo "2. In Decky Loader: Settings/Developer -> Install Plugin from ZIP."
-            echo "3. Restart plugin loader / Steam if needed."
-            echo ""
-            echo "### Manual install (SSH)"
-            echo '```bash'
-            echo "cd /tmp"
-            echo "curl -L -o decky-chromium.zip https://github.com/binarygeek119/decky-chromium/releases/download/${TAG}/decky-chromium-${TAG}.zip"
-            echo "sudo rm -rf /home/deck/homebrew/plugins/decky-chromium"
-            echo "sudo unzip -o decky-chromium.zip -d /home/deck/homebrew/plugins/decky-chromium"
-            echo "sudo systemctl restart plugin_loader.service"
-            echo '```'
-            echo ""
-            echo "### Notes"
-            echo "- Requires PySide6/QtWebEngine on the Deck (use the plugin's **Check/Install Dependencies** button)."
-            echo "- Widevine can be installed from the plugin settings."
-            echo ""
-            echo "### Changes"
-            if [ -n "$PREV" ]; then
-              git log --pretty=format:'- %s' "${PREV}..HEAD" || true
-            else
-              git log --pretty=format:'- %s' -n 20 || true
-            fi
-            echo ""
-          } > RELEASE_NOTES.md
-          echo "body_path=RELEASE_NOTES.md" >> $GITHUB_OUTPUT
+          zip -r ../decky-speeddial.zip decky-speeddial
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: decky-chromium-${{ github.ref_name }}.zip
-          body_path: RELEASE_NOTES.md
-          generate_release_notes: false
+          name: Decky Speed Dial ${{ needs.build.outputs.tag }}
+          tag_name: ${{ needs.build.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: false
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            decky-speeddial.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
