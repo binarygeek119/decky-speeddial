@@ -109,7 +109,18 @@ class Plugin:
             return json.loads(resp.read().decode("utf-8"))
 
     def _dws_available(self):
+        for url in (DWS_HEALTH_URL, DWS_API.replace("/api", "/health"), DWS_BASE_URL + "/"):
+            try:
+                req = urllib.request.Request(url)
+                with urllib.request.urlopen(req, timeout=2) as resp:
+                    if 200 <= resp.status < 500:
+                        return True
+            except Exception:
+                continue
+        # one more quick retry after a moment (handles restart races)
         try:
+            import time
+            time.sleep(1)
             req = urllib.request.Request(DWS_HEALTH_URL)
             with urllib.request.urlopen(req, timeout=2) as resp:
                 return resp.status == 200
