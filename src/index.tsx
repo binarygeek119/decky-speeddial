@@ -186,6 +186,21 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
 };
 
 export default definePlugin((serverApi: ServerAPI) => {
+  let unregister: any = null;
+  const doReg = () => {
+    const w = window as any;
+    const api = w?.DeckyChromiumBrowser || w?.DeckyChromium?.browser;
+    if (api?.registerTab) {
+      try { unregister = api.registerTab(CHROMIUM_TAB); } catch (e) { console.error("speeddial: failed to register tab", e); }
+      return true;
+    }
+    return false;
+  };
+  const onReady = () => doReg();
+  if (!doReg()) {
+    window.addEventListener("decky-chromium-browser-ready", onReady);
+  }
+
   return {
     title: <div className={staticClasses.Title}>Speed Dial</div>,
     content: <Content serverAPI={serverApi} />,
@@ -194,5 +209,9 @@ export default definePlugin((serverApi: ServerAPI) => {
         <path d="M12 2a10 10 0 1 0 10 10A10.011 10.011 0 0 0 12 2zm1 14.93V19h-2v-2.07A8.006 8.006 0 0 1 4.07 13H2v-2h2.07A8.006 8.006 0 0 1 11 4.07V2h2v2.07A8.006 8.006 0 0 1 19.93 11H22v2h-2.07A8.006 8.006 0 0 1 13 16.93zM12 8a4 4 0 1 0 4 4 4.005 4.005 0 0 0-4-4z" />
       </svg>
     ),
+    onDismount() {
+      window.removeEventListener("decky-chromium-browser-ready", onReady);
+      try { unregister?.(); } catch {}
+    },
   };
 });
