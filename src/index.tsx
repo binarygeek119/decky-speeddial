@@ -60,7 +60,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
       <PanelSectionRow>
         <Field
           label="Web server"
-          description={status ? (status.active ? "decky-web-server is running" : "decky-web-server not detected") : "Checking..."}
+          description={status ? (status.active ? "decky-web-server is running" : `decky-web-server not detected${(status as any).error ? ` (${(status as any).error})` : ""}`) : "Checking..."}
         />
       </PanelSectionRow>
       <PanelSectionRow>

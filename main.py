@@ -109,13 +109,15 @@ class Plugin:
             return json.loads(resp.read().decode("utf-8"))
 
     def _dws_available(self):
+        last_err = None
         for url in (DWS_HEALTH_URL, DWS_API.replace("/api", "/health"), DWS_BASE_URL + "/"):
             try:
                 req = urllib.request.Request(url)
                 with urllib.request.urlopen(req, timeout=2) as resp:
                     if 200 <= resp.status < 500:
-                        return True
-            except Exception:
+                        return True, None
+            except Exception as e:
+                last_err = str(e)
                 continue
         # one more quick retry after a moment (handles restart races)
         try:
@@ -123,10 +125,11 @@ class Plugin:
             time.sleep(1)
             req = urllib.request.Request(DWS_HEALTH_URL)
             with urllib.request.urlopen(req, timeout=2) as resp:
-                return resp.status == 200
+                return resp.status == 200, None
         except Exception as e:
+            last_err = str(e)
             decky_plugin.logger.error(f"DWS health check failed: {e}")
-            return False
+            return False, last_err
 
     def _build_favorites_payload(self):
         items = self._load_speed_dial()
@@ -334,11 +337,12 @@ class Plugin:
             return {"success": False, "error": str(e)}
 
     async def get_status(self):
-        available = await asyncio.to_thread(self._dws_available)
+        available, err = await asyncio.to_thread(self._dws_available)
         return {
             "success": True,
             "active": available,
             "url": f"{DWS_BASE_URL}/{SITE_NAME}/",
             "web_server": DWS_BASE_URL,
             "site": SITE_NAME,
+            "error": err,
         }
