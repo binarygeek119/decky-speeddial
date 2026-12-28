@@ -104,6 +104,7 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
 
   useEffect(() => {
     refresh();
+    checkUpdate();
   }, []);
 
   useEffect(() => {
@@ -154,26 +155,19 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
         </PanelSectionRow>
       ) : null}
       <PanelSectionRow>
-        <Field label="Version" description={status?.version || "Unknown"} />
+        <Field label="Version" description={status?.version || updateInfo?.current || "Unknown"} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Field
+          label="Latest version"
+          description={checkingUpdate ? "Checking..." : (updateInfo?.latest || updateInfo?.error || "Not checked")}
+        />
       </PanelSectionRow>
       <PanelSectionRow>
         <ButtonItem layout="below" disabled={checkingUpdate || updating} onClick={checkUpdate}>
           {checkingUpdate ? "Checking..." : "Check for update"}
         </ButtonItem>
       </PanelSectionRow>
-      {updateInfo?.latest ? (
-        <PanelSectionRow>
-          <Field
-            label="Latest"
-            description={`${updateInfo.latest}${updateInfo.update_available ? " (update available)" : " (up to date)"}`}
-          />
-        </PanelSectionRow>
-      ) : null}
-      {updateInfo?.error && !updateInfo?.latest ? (
-        <PanelSectionRow>
-          <Field label="Update" description={updateInfo.error} />
-        </PanelSectionRow>
-      ) : null}
       {updateInfo?.update_available ? (
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={updating} onClick={doUpdate}>

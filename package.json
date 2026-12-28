@@ -1,6 +1,6 @@
 {
   "name": "decky-speeddial",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "A speed dial / favorites new-tab page for Steam Deck, served via the decky-web-server plugin.",
   "scripts": {
     "build": "shx rm -rf dist && rollup -c",
