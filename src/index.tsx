@@ -9,6 +9,10 @@ import {
 } from "decky-frontend-lib";
 import { VFC, useEffect, useState } from "react";
 
+const SPEEDDIAL_URL = "http://localhost:8888/speeddial/";
+const CHROMIUM_TAB = { id: "speeddial", title: "SpeedDial", url: SPEEDDIAL_URL };
+
+
 type Status = {
   success?: boolean;
   active?: boolean;
@@ -51,6 +55,25 @@ const Content: VFC<{ serverAPI: ServerAPI }> = ({ serverAPI }) => {
 
   useEffect(() => {
     refresh();
+  }, []);
+
+  useEffect(() => {
+    let unregister: any = null;
+    const doReg = () => {
+      const w = window as any;
+      const api = w?.DeckyChromiumBrowser || w?.DeckyChromium?.browser;
+      if (api?.registerTab) {
+        try { unregister = api.registerTab(CHROMIUM_TAB); } catch (e) { console.error("speeddial: failed to register tab", e); }
+        return true;
+      }
+      return false;
+    };
+    if (!doReg()) {
+      const onReady = () => doReg();
+      window.addEventListener("decky-chromium-browser-ready", onReady);
+      return () => { window.removeEventListener("decky-chromium-browser-ready", onReady); try { unregister?.(); } catch {} };
+    }
+    return () => { try { unregister?.(); } catch {} };
   }, []);
 
   const url = status?.url || "http://localhost:8888/speeddial/";
