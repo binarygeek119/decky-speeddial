@@ -195,15 +195,31 @@ class Plugin:
                     b64 = base64.b64encode(f.read()).decode("ascii")
                 files.append({"path": f"thumbs/{fn}", "content": b64, "base64": True})
 
-        try:
-            # Don't clean the whole site (would drop thumbs saved by the page via web-server API).
-            # Instead write/update our managed files.
-            result = self._dws("install_files", site=SITE_NAME, clean=False, files=files)
-            decky_plugin.logger.info(f"Speed dial site synced to decky-web-server: {result.get('count', 0)} files")
-            return {"success": True, "url": f"{DWS_BASE_URL}/{SITE_NAME}/", "result": result}
-        except Exception as e:
-            decky_plugin.logger.error(f"Failed to sync speed dial site: {e}")
-            return {"success": False, "error": str(e)}
+        written = 0
+        last_error = None
+        for item in files:
+            try:
+                payload = {
+                    "action": "write_file",
+                    "site": SITE_NAME,
+                    "path": item["path"],
+                    "content": item.get("content", ""),
+                }
+                if item.get("base64"):
+                    payload["base64"] = True
+                body = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(DWS_API, data=body, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    json.loads(resp.read().decode("utf-8"))
+                written += 1
+            except Exception as e:
+                last_error = str(e)
+                decky_plugin.logger.error(f"Failed to write {item.get('path')}: {e}")
+
+        if written == 0 and last_error:
+            return {"success": False, "error": last_error}
+        decky_plugin.logger.info(f"Speed dial site synced to decky-web-server: {written} files")
+        return {"success": True, "url": f"{DWS_BASE_URL}/{SITE_NAME}/", "count": written, "error": last_error}
 
     async def _main(self):
         decky_plugin.logger.info("Starting Decky Speed Dial (using decky-web-server)")
