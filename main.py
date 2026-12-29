@@ -60,38 +60,69 @@ class Plugin:
                 items.extend(self._flatten_favorites(value, prefix))
         return items
 
+    def _read_favorites_file(self, path):
+        try:
+            if path and os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return self._flatten_favorites(data)
+        except Exception as e:
+            decky_plugin.logger.error(f"Failed to read favorites file {path}: {e}")
+        return []
+
     def _load_speed_dial(self):
-        # Pull from favorites (own settings first)
+        items = []
+        # 1) own favorites settings
         try:
             favs = settingManagers.get("favorites")
             if favs:
                 favs.read()
                 data = favs.settings if isinstance(favs.settings, dict) else {}
-                items = self._flatten_favorites(data)
-                seen = set()
-                out = []
-                for it in items:
-                    u = it.get("url")
-                    if not u or u in seen:
-                        continue
-                    seen.add(u)
-                    out.append(it)
-                if out:
-                    return out
+                items.extend(self._flatten_favorites(data))
         except Exception as e:
             decky_plugin.logger.error(f"Failed to load favorites for speed dial: {e}")
 
-        # fallback to legacy speeddial.json
-        p = self._speed_dial_file()
-        if os.path.exists(p):
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                if isinstance(data, list):
-                    return data
-            except Exception:
-                pass
-        return []
+        # 2) fallback to known browser plugin favorites locations
+        if not items:
+            homes = []
+            for h in (os.path.expanduser("~"), "/home/deck"):
+                if h and h not in homes:
+                    homes.append(h)
+            candidates = []
+            for home in homes:
+                for name in ("decky-chromium", "decky-chrome", "DeckWebBrowser"):
+                    candidates.append(os.path.join(home, "homebrew", "settings", name, "favorites.json"))
+                candidates.append(os.path.join(home, ".config", "decky-chromium", "favorites.json"))
+            for p in candidates:
+                items.extend(self._read_favorites_file(p))
+                if items:
+                    break
+
+        # 3) fallback to legacy speeddial.json
+        if not items:
+            p = self._speed_dial_file()
+            if os.path.exists(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    if isinstance(data, list):
+                        items = data
+                except Exception:
+                    pass
+
+        # de-dupe by url
+        seen = set()
+        out = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            u = (it.get("url") or "").strip()
+            if not u or u in seen:
+                continue
+            seen.add(u)
+            out.append({"title": (it.get("title") or u).strip(), "url": u})
+        return out
 
     def _save_speed_dial(self, items):
         p = self._speed_dial_file()
