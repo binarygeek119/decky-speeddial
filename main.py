@@ -194,7 +194,8 @@ class Plugin:
 
     def _sync_site(self):
         """Install/update the static speed dial site into decky-web-server."""
-        if not self._dws_available():
+        available, _err = self._dws_available()
+        if not available:
             decky_plugin.logger.warning("Decky Web Server not available; skipping speed dial sync")
             return {"success": False, "error": "decky-web-server not available"}
 
